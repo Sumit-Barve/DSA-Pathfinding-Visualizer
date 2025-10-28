@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DSA Project: Pathfinding Visualizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #f7f9fc;
+        }
+        .grid-container {
+            display: grid;
+            border: 1px solid #e5e7eb;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            border-radius: 0.5rem;
+            overflow: hidden;
+            background-color: white;
+            /* Adaptive size for grid */
+            width: 95vw;
+            max-width: 800px;
+            aspect-ratio: 1 / 1;
+        }
+        .node {
+            border: 1px solid #ebf4ff;
+            transition: background-color 0.1s ease;
+            cursor: pointer;
+        }
+        /* Mobile adjustments */
+        @media (max-width: 640px) {
+            .grid-container {
+                width: 98vw;
+                max-width: 400px;
+                aspect-ratio: 1 / 1;
+            }
+            .title {
+                font-size: 1.25rem;
+            }
+        }
+        .bg-start { background-color: #10B981; } /* Green 500 */
+        .bg-end { background-color: #EF4444; } /* Red 500 */
+        .bg-wall { background-color: #1F2937; } /* Gray 800 */
+        .bg-visited { background-color: #93C5FD; transition: background-color 0.3s ease; } /* Blue 300 */
+        .bg-shortest-path { background-color: #FBBF24; transition: background-color 0.3s ease; } /* Yellow 400 */
+        .shadow-custom {
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+    </style>
+</head>
+<body class="p-4">
+
+    <div class="max-w-4xl w-full flex flex-col items-center space-y-6">
+        <h1 class="title text-3xl font-bold text-gray-800 text-center">
+            DSA Project: Pathfinding Visualizer
+        </h1>
+        <p class="text-gray-600 text-center -mt-2">
+            **Application of Graphs and Priority Queues (Dijkstra's Algorithm)**
+        </p>
+
+        <!-- Instructions Panel -->
+        <div class="w-full bg-white p-4 rounded-xl shadow-md border border-gray-100">
+            <h2 class="text-xl font-semibold mb-2 text-gray-700">Instructions:</h2>
+            <ul class="list-disc list-inside space-y-1 text-sm text-gray-600">
+                <li><strong class="text-gray-900">Right Click:</strong> **REQUIRED.** Set Start (Green) and End (Red) Nodes. (Right-click an existing node to reset it).</li>
+                <li><strong class="text-gray-900">Left Click:</strong> Draw Walls/Obstacles (Black).</li>
+                <li><strong class="text-gray-900">Start Visualization:</strong> Click the button below to run Dijkstra's algorithm.</li>
+            </ul>
+        </div>
+
+        <!-- Control Panel -->
+        <div class="w-full flex flex-wrap justify-center gap-4 p-4 bg-white rounded-xl shadow-custom">
+            <button id="startBtn"
+                class="px-6 py-2 bg-indigo-600 text-white font-semibold rounded-lg shadow-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition duration-150 ease-in-out disabled:opacity-50">
+                Start Dijkstra's
+            </button>
+            <button id="clearBtn"
+                class="px-6 py-2 bg-gray-200 text-gray-800 font-semibold rounded-lg shadow-md hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-gray-500 transition duration-150 ease-in-out">
+                Clear Grid
+            </button>
+            <div id="status" class="w-full text-center mt-2 text-md font-medium text-indigo-700">
+                Please **Right Click** to set your Start (Green) and End (Red) nodes!
+            </div>
+        </div>
+
+        <!-- Grid Container -->
+        <div id="grid-container" class="grid-container">
+            <!-- Grid cells will be injected here by JavaScript -->
+        </div>
+
+    </div>
+
+    <script>
+        // --- CONFIGURATION ---
+        const ROWS = 25;
+        const COLS = 25;
+        const ANIMATION_DELAY_MS = 15; // Speed of the visualization
+
+        // --- GLOBAL STATE ---
+        let grid = [];
+        let startNode = null;
+        let endNode = null;
+        let isRunning = false;
+        let isDragging = false;
+        let setMode = null; // 'wall' or null (for start/end placement)
+        const gridContainer = document.getElementById('grid-container');
+        const startBtn = document.getElementById('startBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const statusDiv = document.getElementById('status');
+        
+        // --- NODE DATA STRUCTURE ---
+        class Node {
+            constructor(row, col) {
+                this.row = row;
+                this.col = col;
+                this.isWall = false;
+                this.isStart = false;
+                this.isEnd = false;
+                this.distance = Infinity; 
+                this.isVisited = false;
+                this.previousNode = null; 
+                this.element = document.createElement('div');
+                this.element.className = 'node bg-white';
+                this.element.dataset.row = row;
+                this.element.dataset.col = col;
+            }
+
+            getColorClass() {
+                if (this.isStart) return 'bg-start';
+                if (this.isEnd) return 'bg-end';
+                if (this.isWall) return 'bg-wall';
+                if (this.isVisited) return 'bg-visited';
+                return 'bg-white';
+            }
+
+            updateElementClass(className) {
+                this.element.className = 'node ' + className;
+            }
+        }
+
+        // --- PRIORITY QUEUE (Min-Heap Concept) Data Structure ---
+        class PriorityQueue {
+            constructor() {
+                this.elements = [];
+            }
+
+            enqueue(node) {
+                this.elements.push(node);
+                // Simple sort to maintain priority by minimum distance (demonstrates Min-Heap concept)
+                this.elements.sort((a, b) => a.distance - b.distance); 
+            }
+
+            dequeue() {
+                return this.elements.shift();
+            }
+
+            isEmpty() {
+                return this.elements.length === 0;
+            }
+        }
+
+        // --- GRID INITIALIZATION ---
+        function initializeGrid() {
+            grid = [];
+            gridContainer.innerHTML = '';
+            gridContainer.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`;
+
+            for (let r = 0; r < ROWS; r++) {
+                const row = [];
+                for (let c = 0; c < COLS; c++) {
+                    const node = new Node(r, c);
+                    row.push(node);
+                    gridContainer.appendChild(node.element);
+                }
+                grid.push(row);
+            }
+        }
+
+        // --- MOUSE INTERACTION HANDLERS ---
+        function handleMouseDown(e) {
+            e.preventDefault();
+            if (isRunning) return;
+
+            const nodeElement = e.target.closest('.node');
+            if (!nodeElement) return;
+
+            isDragging = true;
+            const row = parseInt(nodeElement.dataset.row);
+            const col = parseInt(nodeElement.dataset.col);
+            const node = grid[row][col];
+
+            if (e.button === 0) { // Left Click: Set Wall
+                setMode = 'wall';
+                toggleWall(node);
+            } else if (e.button === 2) { // Right Click: Set Start/End
+                if (!startNode) {
+                    setStartNode(node);
+                } else if (!endNode && node !== startNode) {
+                    setEndNode(node);
+                } else if (node === startNode) {
+                    resetNode(node);
+                    startNode = null;
+                    statusDiv.textContent = "Start node cleared. Right click to set a new one!";
+                } else if (node === endNode) {
+                    resetNode(node);
+                    endNode = null;
+                    statusDiv.textContent = "End node cleared. Right click to set a new one!";
+                }
+                
+                // Update status if both are now set
+                if (startNode && endNode) {
+                    statusDiv.textContent = "Start (Green) and End (Red) nodes are set. Draw walls and click 'Start Dijkstra's'!";
+                } else if (!startNode && !endNode) {
+                    statusDiv.textContent = "Please **Right Click** to set your Start (Green) and End (Red) nodes!";
+                }
+
+                setMode = null; // No dragging for start/end
+                isDragging = false;
+            }
+        }
+
+        function handleMouseMove(e) {
+            if (isRunning || !isDragging || setMode !== 'wall') return;
+            const nodeElement = e.target.closest('.node');
+            if (!nodeElement) return;
+
+            const row = parseInt(nodeElement.dataset.row);
+            const col = parseInt(nodeElement.dataset.col);
+            const node = grid[row][col];
+            toggleWall(node, true);
+        }
+
+        function handleMouseUp() {
+            isDragging = false;
+            setMode = null;
+        }
+
+        function toggleWall(node, forceDraw = false) {
+            if (node.isStart || node.isEnd) return;
+
+            if (forceDraw) {
+                if (node.isWall) return; 
+                node.isWall = true;
+            } else {
+                node.isWall = !node.isWall;
+            }
+            node.element.classList.toggle('bg-wall', node.isWall);
+            node.element.classList.remove('bg-white');
+        }
+
+        function setStartNode(node) {
+            if (startNode) resetNode(startNode);
+            startNode = node;
+            startNode.isStart = true;
+            startNode.isWall = false;
+            startNode.updateElementClass('bg-start');
+        }
+
+        function setEndNode(node) {
+            if (endNode) resetNode(endNode);
+            endNode = node;
+            endNode.isEnd = true;
+            endNode.isWall = false;
+            endNode.updateElementClass('bg-end');
+        }
+
+        function resetNode(node) {
+            node.isStart = false;
+            node.isEnd = false;
+            node.isWall = false;
+            node.isVisited = false;
+            node.distance = Infinity;
+            node.previousNode = null;
+            node.updateElementClass('bg-white');
+        }
+
+        // --- DIJKSTRA'S ALGORITHM IMPLEMENTATION (ASYNC FOR VISUALIZATION) ---
+
+        function getNeighbors(node) {
+            const neighbors = [];
+            const { row, col } = node;
+            
+            const directions = [
+                [-1, 0], [1, 0], [0, -1], [0, 1]
+            ];
+
+            for (const [dr, dc] of directions) {
+                const newRow = row + dr;
+                const newCol = col + dc;
+
+                if (newRow >= 0 && newRow < ROWS && newCol >= 0 && newCol < COLS) {
+                    neighbors.push(grid[newRow][newCol]);
+                }
+            }
+            return neighbors.filter(n => !n.isWall); 
+        }
+
+        async function dijkstra() {
+            if (!startNode || !endNode) {
+                statusDiv.textContent = "ERROR: Please set both a Start (Green) and End (Red) node using Right Click.";
+                return false;
+            }
+
+            isRunning = true;
+            startBtn.disabled = true;
+            clearBtn.disabled = true;
+            statusDiv.textContent = "Running Dijkstra's Algorithm...";
+
+            const priorityQueue = new PriorityQueue();
+            startNode.distance = 0;
+            priorityQueue.enqueue(startNode);
+            
+            const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+            while (!priorityQueue.isEmpty()) {
+                if (!isRunning) return false; 
+
+                const currentNode = priorityQueue.dequeue();
+
+                if (currentNode.isVisited) continue;
+                currentNode.isVisited = true;
+                
+                if (!currentNode.isStart && !currentNode.isEnd) {
+                    currentNode.updateElementClass('bg-visited');
+                }
+                
+                await delay(ANIMATION_DELAY_MS);
+
+                if (currentNode.isEnd) {
+                    await reconstructPath(currentNode);
+                    statusDiv.textContent = "Path Found! (Shortest Distance: " + currentNode.distance + " nodes)";
+                    isRunning = false;
+                    startBtn.disabled = false;
+                    clearBtn.disabled = false;
+                    return true;
+                }
+
+                const neighbors = getNeighbors(currentNode);
+
+                for (const neighbor of neighbors) {
+                    const newDist = currentNode.distance + 1;
+
+                    if (newDist < neighbor.distance) {
+                        neighbor.distance = newDist;
+                        neighbor.previousNode = currentNode;
+                        priorityQueue.enqueue(neighbor);
+
+                        if (!neighbor.isStart && !neighbor.isEnd && !neighbor.isWall) {
+                            neighbor.updateElementClass('bg-blue-300');
+                        }
+                    }
+                }
+            }
+            
+            statusDiv.textContent = "No Path Found. The end node was unreachable.";
+            isRunning = false;
+            startBtn.disabled = false;
+            clearBtn.disabled = false;
+            return false;
+        }
+
+        // --- PATH RECONSTRUCTION ---
+        async function reconstructPath(endNode) {
+            let currentNode = endNode.previousNode;
+            const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+            while (currentNode !== null && !currentNode.isStart) {
+                currentNode.updateElementClass('bg-shortest-path');
+                currentNode = currentNode.previousNode;
+                await delay(ANIMATION_DELAY_MS * 3); 
+            }
+        }
+
+        // --- CONTROL FUNCTIONS ---
+        function clearGrid() {
+            if (isRunning) {
+                statusDiv.textContent = "Cannot clear: Visualization is still running. Please wait.";
+                return; 
+            }
+
+            // Full State Reset
+            startNode = null;
+            endNode = null;
+            isRunning = false; 
+            isDragging = false;
+
+            // Re-initialize the grid (recreates all elements and data)
+            initializeGrid(); 
+            
+            // Update UI status
+            statusDiv.textContent = "Grid cleared. Please **Right Click** to set your Start (Green) and End (Red) nodes!";
+            startBtn.disabled = false;
+            clearBtn.disabled = false;
+        }
+
+        // --- EVENT LISTENERS ---
+        window.onload = () => {
+            initializeGrid();
+
+            // *** REMOVED DEFAULT START/END NODES HERE ***
+
+            gridContainer.addEventListener('mousedown', handleMouseDown);
+            gridContainer.addEventListener('mousemove', handleMouseMove);
+            document.addEventListener('mouseup', handleMouseUp);
+            gridContainer.addEventListener('contextmenu', e => e.preventDefault()); 
+
+            startBtn.addEventListener('click', () => {
+                // Pre-run reset
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        const node = grid[r][c];
+                        node.distance = Infinity;
+                        node.previousNode = null;
+                        node.isVisited = false;
+                        if (!node.isStart && !node.isEnd && !node.isWall) {
+                            node.updateElementClass('bg-white');
+                        } else {
+                            if(node.isStart) node.updateElementClass('bg-start');
+                            if(node.isEnd) node.updateElementClass('bg-end');
+                        }
+                    }
+                }
+                dijkstra();
+            });
+
+            clearBtn.addEventListener('click', clearGrid);
+            
+            statusDiv.textContent = "Please **Right Click** to set your Start (Green) and End (Red) nodes!";
+
+            startBtn.disabled = false;
+            clearBtn.disabled = false;
+        };
+    </script>
+</body>
+</html>
